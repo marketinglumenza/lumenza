@@ -34,63 +34,40 @@ console.log("✅ ENV check:", {
   BREVO_API_KEY: !!BREVO_API_KEY
 });
 
-// --- Brevo API Email Sender Function (Attachment Logic Corrected) ---
+// --- BREVO SMTP CONFIGURATION (Bypassing the API) ---
+const transporter = nodemailer.createTransport({
+    host: "smtp-relay.brevo.com",
+    port: 587,
+    secure: false, // true for 465, false for other ports
+    auth: {
+        user: "98827c001@smtp-brevo.com", // Your exact Brevo SMTP Login
+        pass: process.env.BREVO_SMTP_KEY  // The new key from Render
+    }
+});
+
 const sendEmailViaBrevo = async (toEmail, subject, htmlContent, attachmentPath = null) => {
-    if (!BREVO_API_KEY) {
-        console.error("❌ BREVO_API_KEY is not set. Cannot send email.");
-        return;
-    }
+    const mailOptions = {
+        from: `"${SENDER_NAME}" <${SENDER_EMAIL}>`,
+        to: toEmail,
+        subject: subject,
+        html: htmlContent
+    };
 
-    const apiAttachments = [];
+    // Handle attachments perfectly
+    if (attachmentPath && fs.existsSync(attachmentPath)) {
+        mailOptions.attachments = [{
+            filename: path.basename(attachmentPath),
+            path: attachmentPath
+        }];
+    }
 
-    // ONLY process the attachment if a valid path is provided
-    if (attachmentPath && fs.existsSync(attachmentPath)) {
-        try {
-            // Read file content and encode it to base64
-            const content = fs.readFileSync(attachmentPath).toString('base64');
-            apiAttachments.push({
-                content,
-                name: path.basename(attachmentPath)
-            });
-        } catch (err) {
-            console.error(`❌ Failed to read or encode attachment file: ${attachmentPath}`, err.message);
-            // We can still proceed without the attachment if reading fails, but log the error.
-        }
-    }
-
-    const payload = {
-        // FIX APPLIED HERE: Added the SENDER_NAME to the payload
-        sender: { name: SENDER_NAME, email: SENDER_EMAIL }, 
-        to: [{ email: toEmail }],
-        subject: subject,
-        htmlContent: htmlContent,
-        // Include attachments only if the array is populated
-        ...(apiAttachments.length > 0 && { attachment: apiAttachments }),
-    };
-
-    try {
-        const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-            method: 'POST',
-            headers: {
-                'Accept': 'application/json',
-                'Content-Type': 'application/json',
-                'api-key': BREVO_API_KEY,
-            },
-            body: JSON.stringify(payload),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            console.error(`❌ Brevo API Error (${response.status}):`, data.message || 'Unknown API error');
-            throw new Error(`Brevo API failed: ${data.message || response.status}`);
-        }
-        
-        console.log(`✅ Email sent successfully via Brevo API. Message ID: ${data.messageId}`);
-    } catch (error) {
-        console.error("❌ Error sending email via Brevo API:", error.message);
-        throw error;
-    }
+    try {
+        const info = await transporter.sendMail(mailOptions);
+        console.log(`✅ Email sent successfully via SMTP. Message ID: ${info.messageId}`);
+    } catch (error) {
+        console.error("❌ Error sending email via SMTP:", error.message);
+        throw error;
+    }
 };
 // ------------------------------------------
 
